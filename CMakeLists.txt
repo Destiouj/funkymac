@@ -60,21 +60,25 @@ if(FUNKYMAC_MACOS9)
     target_compile_definitions(FunkyMac PRIVATE FUNKYMAC_MACOS9=1 FUNKYMAC_BIG_ENDIAN=1)
     target_link_libraries(FunkyMac m)
 
-    add_application(FunkyMacInstaller
-        installer/main.c
+    add_application(FunkyMacSEA
+        installer/sea.c
+        installer/sea_archive.c
         installer/inflate.c
-        installer/installer.r
-        CREATOR FMDI
+        installer/sea.r
+        ${CMAKE_CURRENT_BINARY_DIR}/funkymac_vers.r
+        CREATOR FMSX
     )
-    target_include_directories(FunkyMacInstaller PRIVATE ${CMAKE_SOURCE_DIR}/installer)
-    target_compile_options(FunkyMacInstaller PRIVATE -O2 -Wall -Wno-unused-parameter)
+    target_include_directories(FunkyMacSEA PRIVATE ${CMAKE_SOURCE_DIR}/installer)
+    target_compile_options(FunkyMacSEA PRIVATE -O2 -Wall -Wno-unused-parameter)
 else()
     add_executable(test_funkymac
         tests/test_funkymac.c
         src/mutil.c
         src/random.c
+        installer/sea_archive.c
+        installer/inflate.c
     )
-    target_include_directories(test_funkymac PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_include_directories(test_funkymac PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/installer)
     target_compile_options(test_funkymac PRIVATE -Wall -Wextra -Wno-unused-parameter)
     target_link_libraries(test_funkymac m)
 endif()

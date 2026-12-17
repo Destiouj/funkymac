@@ -3,11 +3,6 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "tools/build_base_data.py"
-      - "tools/pack_installer.py"
-      - "installer/**"
-      - ".github/workflows/data-pack.yml"
   pull_request:
   workflow_dispatch:
 
@@ -64,9 +59,39 @@ jobs:
           path: ~/.local/opt/retro68
           key: retro68-${{ runner.os }}-${{ hashFiles('toolchain/build.sh') }}
 
+  base-data:
+    name: Base Data cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Look for Base Data in cache
+        id: dcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/funkymac-data
+          key: basedata-${{ runner.os }}-${{ hashFiles('tools/build_base_data.py') }}
+          lookup-only: true
+      - name: Build Base Data pack (on cache miss)
+        if: steps.dcache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q g++
+          git clone --depth 1 https://github.com/UNSTOP4BLE/PSn00bFunkin.git /tmp/PSn00bFunkin
+          python3 tools/build_base_data.py \
+            --psx-dir /tmp/PSn00bFunkin \
+            --out-dir ~/.cache/funkymac-data \
+            --work-dir /tmp/work
+      - name: Save Base Data to cache
+        if: steps.dcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/funkymac-data
+          key: basedata-${{ runner.os }}-${{ hashFiles('tools/build_base_data.py') }}
+
   ppc:
-    name: Mac OS 9 PPC build
-    needs: [host, toolchain]
+    name: Mac OS 9 Full Game Installer
+    needs: [host, toolchain, base-data]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -78,6 +103,12 @@ jobs:
         with:
           path: ~/.local/opt/retro68
           key: retro68-${{ runner.os }}-${{ hashFiles('toolchain/build.sh') }}
+          fail-on-cache-miss: true
+      - name: Restore Base Data pack
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/funkymac-data
+          key: basedata-${{ runner.os }}-${{ hashFiles('tools/build_base_data.py') }}
           fail-on-cache-miss: true
       - name: Install runtime deps
         run: |
@@ -92,19 +123,43 @@ jobs:
           sed -i "s/^#define FUNKYMAC_VERSION \"[^\"]*\"/#define FUNKYMAC_VERSION \"${ver}\"/" src/macos9/version.h
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "Building FunkyMac $ver"
-      - name: Build FunkyMac for Mac OS 9
-        run: ./build.sh ppc
-      - name: Upload FunkyMac artifacts
+      - name: Build FunkyMac and FunkyMacSEA for Mac OS 9
+        run: |
+          . toolchain/find.sh
+          tc=$RETRO68/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake -S . -B build/ppc -G Ninja -DCMAKE_TOOLCHAIN_FILE="$tc"
+          cmake --build build/ppc
+          ls -lh build/ppc/FunkyMac.bin build/ppc/FunkyMacSEA.bin
+      - name: Stage full game folder and build Milla-style SEA installer
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          DIST="build/ppc/dist/FunkyMac"
+          rm -rf "$DIST"
+          mkdir -p "$DIST"
+          cp build/ppc/FunkyMac.bin "$DIST/FunkyMac.bin"
+          cp -R ~/.cache/funkymac-data/Data "$DIST/Data"
+          cp -R ~/.cache/funkymac-data/Mods "$DIST/Mods"
+          cp ~/.cache/funkymac-data/README-Install.txt "$DIST/README-Install.txt"
+          cp build/ppc/FunkyMac.bin "build/ppc/dist/FunkyMac-${VERSION}.app.bin"
+          python3 tools/make-sea.py "$DIST" "build/ppc/dist/FunkyMac-${VERSION}.sea.bin" \
+            --stub build/ppc/FunkyMacSEA.bin \
+            --hqx "build/ppc/dist/FunkyMac-${VERSION}.hqx" \
+            --version "$VERSION"
+          python3 tools/make-sea.py --list "build/ppc/dist/FunkyMac-${VERSION}.sea.bin"
+          ls -lh build/ppc/dist/FunkyMac-${VERSION}.*
+      - name: Upload FunkyMac release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: FunkyMac-${{ steps.meta.outputs.version }}
           path: |
-            build/ppc/dist/FunkyMac-${{ steps.meta.outputs.version }}.app.bin
             build/ppc/dist/FunkyMac-${{ steps.meta.outputs.version }}.hqx
+            build/ppc/dist/FunkyMac-${{ steps.meta.outputs.version }}.sea.bin
+            build/ppc/dist/FunkyMac-${{ steps.meta.outputs.version }}.app.bin
           if-no-files-found: error
 
   release:
-    name: Publish App Release
+    name: Publish GitHub Release
     needs: ppc
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -127,13 +182,14 @@ jobs:
         run: |
           SHORT="${SHA:0:7}"
           TAG="v${VERSION}"
-          APP="artifacts/FunkyMac-${VERSION}.app.bin"
           HQX="artifacts/FunkyMac-${VERSION}.hqx"
-          NOTES=$(printf "## FunkyMac %s (%s)\n\nNative Friday Night Funkin' engine for PowerPC Mac OS 9.\n\n### Quick Start\n1. Download \`FunkyMac-%s.app.bin\` (or \`.hqx\`) and decode with StuffIt Expander.\n2. Place the base \`Data/\` and \`Mods/\` folders (from the Data Pack release) in the same folder as \`FunkyMac\`.\n3. Launch \`FunkyMac\`!\n" "$VERSION" "$SHORT" "$VERSION")
+          SEA="artifacts/FunkyMac-${VERSION}.sea.bin"
+          APP="artifacts/FunkyMac-${VERSION}.app.bin"
+          NOTES=$(printf "## FunkyMac %s (%s)\n\nFull working Friday Night Funkin' game installer for PowerPC Mac OS 9 (Milla-style Self-Extracting Archive).\n\n### Quick Start on Mac OS 9\n1. Download **\`FunkyMac-%s.hqx\`** (BinHex 4.0) or **\`FunkyMac-%s.sea.bin\`** (MacBinary II, smaller/faster).\n2. Decode with StuffIt Expander to get **\`FunkyMac %s Installer\`**.\n3. Double-click the installer, choose where to put the \`FunkyMac\` folder — it extracts the \`FunkyMac\` app, full \`Data/\` (Weeks 1–6), and \`Mods/\`, then opens the folder in the Finder!\n4. Double-click \`FunkyMac\` to play!\n\n*(Already installed? Grab \`FunkyMac-%s.app.bin\` to update just the app binary.)*\n" "$VERSION" "$SHORT" "$VERSION" "$VERSION" "$VERSION" "$VERSION")
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APP" "$HQX" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$HQX" "$SEA" "$APP" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "$APP" "$HQX" \
+            gh release create "$TAG" "$HQX" "$SEA" "$APP" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$SHA" \
               --title "FunkyMac ${VERSION} (${SHORT})" \
