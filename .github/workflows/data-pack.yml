@@ -40,7 +40,7 @@ jobs:
           . toolchain/find.sh
           tc=$RETRO68/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake -S . -B build/ppc -G Ninja -DCMAKE_TOOLCHAIN_FILE="$tc"
-          cmake --build build/ppc --target FunkyMacInstaller
+          cmake --build build/ppc --target FunkyMacInstaller_APPL || cmake --build build/ppc
           ls -lh build/ppc/FunkyMacInstaller.bin
       - name: Clone PSn00bFunkin base assets
         run: git clone --depth 1 https://github.com/UNSTOP4BLE/PSn00bFunkin.git /tmp/PSn00bFunkin
