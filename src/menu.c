@@ -253,8 +253,76 @@ static void Menu_DrawWeek(const char *week, int32_t x, int32_t y)
 }
 
 //Menu functions
+//Optional mod overrides loaded from \MOD.TXT;1 (week0..week7, song0..song18)
+static bool mod_strings_loaded = false;
+static char mod_week_names[8][40];
+static char mod_song_names[19][40];
+
+static void Menu_LoadModStrings(void)
+{
+    if (mod_strings_loaded)
+        return;
+    mod_strings_loaded = true;
+    memset(mod_week_names, 0, sizeof mod_week_names);
+    memset(mod_song_names, 0, sizeof mod_song_names);
+
+    uint32_t sz = 0;
+    char *buf = (char *)IO_ReadOptional("\\MOD.TXT;1", &sz);
+    if (!buf)
+        return;
+
+    char *p = buf;
+    while (*p) {
+        while (*p == '\r' || *p == '\n' || *p == ' ' || *p == '\t')
+            p++;
+        if (!*p)
+            break;
+        char *line = p;
+        while (*p && *p != '\r' && *p != '\n')
+            p++;
+        if (*p)
+            *p++ = '\0';
+        if (line[0] == '#' || line[0] == ';')
+            continue;
+        char *eq = strchr(line, '=');
+        if (!eq)
+            continue;
+        *eq = '\0';
+        const char *val = eq + 1;
+        if (strncmp(line, "week", 4) == 0) {
+            int idx = atoi(line + 4);
+            if (idx >= 0 && idx < 8)
+                snprintf(mod_week_names[idx], sizeof mod_week_names[idx], "%s", val);
+        } else if (strncmp(line, "song", 4) == 0) {
+            int idx = atoi(line + 4);
+            if (idx >= 0 && idx < 19)
+                snprintf(mod_song_names[idx], sizeof mod_song_names[idx], "%s", val);
+        }
+    }
+    free(buf);
+}
+
+static const char *Menu_ModWeekName(size_t idx, const char *fallback)
+{
+    return (idx < 8 && mod_week_names[idx][0]) ? mod_week_names[idx] : fallback;
+}
+
+static const char *Menu_ModSongName(size_t idx, const char *fallback)
+{
+    return (idx < 19 && mod_song_names[idx][0]) ? mod_song_names[idx] : fallback;
+}
+
+static const char *Menu_ModTrackName(size_t week_idx, size_t track_idx, const char *fallback)
+{
+    if (!fallback)
+        return NULL;
+    size_t song_idx = (week_idx == 0) ? 0 : (1 + (week_idx - 1) * 3 + track_idx);
+    return Menu_ModSongName(song_idx, fallback);
+}
+
 void Menu_Load(MenuPage page)
 {
+    Menu_LoadModStrings();
     stage.stage_id = StageId_1_1;
     //Load menu assets
     IO_Data menu_arc = IO_Read("\\MENU\\MENU.ARC;1");
@@ -731,7 +799,7 @@ void Menu_Tick(void){
             
             //Draw week name and tracks
             menu.font_bold.draw(&menu.font_bold,
-                menu_options[menu.select].name,
+                Menu_ModWeekName(menu.select, menu_options[menu.select].name),
                 screen.SCREEN_WIDTH - 16,
                 24,
                 FontAlign_Right
@@ -742,7 +810,7 @@ void Menu_Tick(void){
             {
                 if (*trackp != NULL)
                     menu.font_bold.draw(&menu.font_bold,
-                        *trackp,
+                        Menu_ModTrackName(menu.select, i, *trackp),
                         screen.SCREEN_WIDTH - 16,
                         screen.SCREEN_HEIGHT - (4 * 24) + (i * 24),
                         FontAlign_Right
@@ -898,7 +966,7 @@ void Menu_Tick(void){
                 
                 //Draw text
                 menu.font_bold.draw(&menu.font_bold,
-                    Menu_LowerIf(menu_options[i].text, menu.select != i),
+                    Menu_LowerIf(Menu_ModSongName(i, menu_options[i].text), menu.select != i),
                     48 + (y >> 2),
                     screen.SCREEN_HEIGHT2 + y - 8,
                     FontAlign_Left

@@ -1,0 +1,123 @@
+name: Soft Mod Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/build_softmod.py"
+      - ".github/workflows/softmod.yml"
+
+permissions:
+  contents: write
+
+env:
+  RETRO68_DEPS: >-
+    cmake ninja-build g++ libgmp-dev libmpfr-dev libmpc-dev
+    libboost-all-dev bison flex texinfo ruby
+
+jobs:
+  softmod:
+    name: Build & Publish FunkyMac Soft Mod Installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore Retro68 toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/opt/retro68
+          key: retro68-${{ runner.os }}-${{ hashFiles('toolchain/build.sh') }}
+          fail-on-cache-miss: true
+      - name: Restore Base Data cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/funkymac-data
+          key: basedata-${{ runner.os }}-${{ hashFiles('tools/build_base_data.py') }}
+          fail-on-cache-miss: true
+      - name: Install build deps + Pillow
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q $RETRO68_DEPS python3-pil
+      - name: Build FunkyMac and FunkyMacSEA
+        run: |
+          . toolchain/find.sh
+          tc=$RETRO68/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake -S . -B build/ppc -G Ninja -DCMAKE_TOOLCHAIN_FILE="$tc"
+          cmake --build build/ppc
+          ls -lh build/ppc/FunkyMac.bin build/ppc/FunkyMacSEA.bin
+      - name: Clone PSn00bFunkin tools and Softmod-Public assets
+        run: |
+          git clone --depth 1 https://github.com/UNSTOP4BLE/PSn00bFunkin.git /tmp/PSn00bFunkin
+          git clone --depth 1 https://github.com/mattsodes1031/Softmod-Public.git /tmp/Softmod-Public
+      - name: Convert Soft Mod assets into Mods/ override pack
+        run: |
+          python3 tools/build_softmod.py \
+            --softmod-dir /tmp/Softmod-Public \
+            --psx-dir /tmp/PSn00bFunkin \
+            --mods-dir /tmp/softmod_mods \
+            --work-dir /tmp/softmod_work
+      - name: Pack full FunkyMac Soft Mod Mac OS 9 SEA Installer
+        run: |
+          DIST="build/ppc/dist/FunkyMacSoftMod"
+          rm -rf "$DIST"
+          mkdir -p "$DIST"
+          cp build/ppc/FunkyMac.bin "$DIST/FunkyMac.bin"
+          cp -R ~/.cache/funkymac-data/Data "$DIST/Data"
+          cp -R /tmp/softmod_mods "$DIST/Mods"
+          # Remove shadowed files in Data/ already overridden by Mods/ to keep installer compact
+          python3 -c '
+          from pathlib import Path
+          data_d, mods_d = Path("build/ppc/dist/FunkyMacSoftMod/Data"), Path("build/ppc/dist/FunkyMacSoftMod/Mods")
+          removed = 0
+          for mf in mods_d.rglob("*"):
+              if mf.is_file():
+                  df = data_d / mf.relative_to(mods_d)
+                  if df.exists():
+                      df.unlink()
+                      removed += 1
+          print(f"[prune] removed {removed} shadowed base files from Data/")
+          '
+          cat > "$DIST/README-SoftMod.txt" <<'EOF'
+          FunkyMac — Friday Night Funkin': Soft Mod (Mac OS 9)
+          ====================================================
+          Full native PowerPC Mac OS 9 port of FNF Soft Mod (all 19 story songs
+          across Preface + Weeks 1-6, custom Soft Mod characters, charts, music,
+          and menu titles via FunkyMac's drop-in Mods/ override system).
+
+          Double-click FunkyMac to play!
+          EOF
+          python3 tools/make-sea.py "$DIST" "build/ppc/dist/FunkyMac-SoftMod.sea.bin" \
+            --stub build/ppc/FunkyMacSEA.bin \
+            --hqx "build/ppc/dist/FunkyMac-SoftMod.hqx" \
+            --folder-name "FunkyMac Soft Mod" \
+            --installer-name "FunkyMac Soft Mod Installer"
+          python3 tools/make-sea.py --list "build/ppc/dist/FunkyMac-SoftMod.sea.bin"
+          ls -lh build/ppc/dist/FunkyMac-SoftMod.*
+      - name: Upload Soft Mod artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FunkyMac-SoftMod
+          path: |
+            build/ppc/dist/FunkyMac-SoftMod.sea.bin
+            build/ppc/dist/FunkyMac-SoftMod.hqx
+          if-no-files-found: error
+      - name: Publish softmod-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          TAG="softmod-latest"
+          SEA="build/ppc/dist/FunkyMac-SoftMod.sea.bin"
+          HQX="build/ppc/dist/FunkyMac-SoftMod.hqx"
+          NOTES="## FunkyMac — Friday Night Funkin': Soft Mod (PowerPC Mac OS 9)\n\nComplete native Mac OS 9 port of **FNF Soft Mod** (\`mattsodes1031/Softmod-Public\`), packaged as a single Milla-style Self-Extracting Installer:\n- **All 19 story songs** (57 Easy/Normal/Hard charts + full Inst/Voices SPU-ADPCM audio) across Preface + Weeks 1–6\n- **All 12 Soft Mod characters** (Soft BF, Soft Pico on speakers, Father Fairest, Skid & Pump, Soft Monster, Soft GF/Grace, Mother Mairest, Xmas Parents, Xmas Monster, OG BF)\n- **Soft Mod menu music & song/week titles** loaded via \`Mods/MOD.TXT\`\n\n### Quick Start on Mac OS 9\n1. Download **\`FunkyMac-SoftMod.sea.bin\`** (MacBinary II, smaller/faster) or **\`FunkyMac-SoftMod.hqx\`** (BinHex 4.0).\n2. Decode with StuffIt Expander to get **\`FunkyMac Soft Mod Installer\`**.\n3. Double-click the installer -> choose where to put the \`FunkyMac Soft Mod\` folder -> double-click \`FunkyMac\` to play!"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$SEA" "$HQX" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "FunkyMac: Soft Mod (Mac OS 9)" --notes "$(printf '%b' "$NOTES")"
+          else
+            gh release create "$TAG" "$SEA" "$HQX" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$SHA" \
+              --title "FunkyMac: Soft Mod (Mac OS 9)" \
+              --notes "$(printf '%b' "$NOTES")"
+          fi

@@ -364,6 +364,8 @@ def main():
     ap.add_argument("--stub", default=os.path.join(ROOT, "build", "ppc", "FunkyMacSEA.bin"))
     ap.add_argument("--hqx", default="", help="Also write BinHex 4.0 (.hqx) directly")
     ap.add_argument("--version", default="", help="Version label for Mac filename")
+    ap.add_argument("--folder-name", default="FunkyMac", help="Extracted folder name on Mac OS 9 (<=31 chars)")
+    ap.add_argument("--installer-name", default="", help="Mac filename of installer app (<=31 chars)")
     ap.add_argument("--date", type=int, default=int(os.environ.get("SOURCE_DATE_EPOCH") or time.time()))
     ap.add_argument("--list", metavar="FILE", help="Verify and list an existing .sea.bin")
     args = ap.parse_args()
@@ -396,12 +398,16 @@ def main():
 
     code = stub["data"]
     code += bytes(-len(code) % 4)
-    print(f"[sea] packing {args.folder} ...")
-    archive = pack(args.folder, b"FunkyMac", mac_date)
+    folder_name_b = args.folder_name.encode("mac_roman", errors="replace")[:31]
+    print(f"[sea] packing {args.folder} as {folder_name_b.decode('mac_roman')!r} ...")
+    archive = pack(args.folder, folder_name_b, mac_date)
     trailer = MAGIC + struct.pack(">III", len(code), len(archive), zlib.crc32(archive[:48]) & 0xFFFFFFFF)
-    name = ("FunkyMac %s Installer" % ver).encode("mac_roman")
-    if len(name) > 31:
-        name = b"FunkyMac Installer"
+    if args.installer_name:
+        name = args.installer_name.encode("mac_roman", errors="replace")[:31]
+    else:
+        name = ("FunkyMac %s Installer" % ver).encode("mac_roman")
+        if len(name) > 31:
+            name = b"FunkyMac Installer"
 
     full_data = code + archive + trailer
     patched_rsrc = set_cfrg_length(stub["rsrc"], len(code))

@@ -146,6 +146,36 @@ IO_Data IO_Read(const char *path)
     return IO_ReadFile(&file);
 }
 
+IO_Data IO_ReadOptional(const char *path, uint32_t *out_size)
+{
+    if (out_size)
+        *out_size = 0;
+    short ref = 0;
+    long sz = 0;
+    if (!Mac9_OpenAssetFile(path, &ref, &sz) || sz <= 0) {
+        if (ref)
+            FSClose(ref);
+        return NULL;
+    }
+    size_t alloc_sz = (size_t)sz + 4u;
+    uint8_t *buf = (uint8_t *)malloc(alloc_sz);
+    if (!buf) {
+        FSClose(ref);
+        return NULL;
+    }
+    long to_read = sz;
+    OSErr err = FSRead(ref, &to_read, buf);
+    FSClose(ref);
+    if ((err != noErr && err != eofErr) || to_read <= 0) {
+        free(buf);
+        return NULL;
+    }
+    buf[to_read] = 0;
+    if (out_size)
+        *out_size = (uint32_t)to_read;
+    return (IO_Data)buf;
+}
+
 IO_Data IO_AsyncRead(const char *path) { return IO_Read(path); }
 bool IO_IsSeeking(void) { return false; }
 bool IO_IsReading(void) { return false; }

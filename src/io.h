@@ -21,6 +21,7 @@ void IO_FindFile(CdlFILE *file, const char *path);
 IO_Data IO_ReadFile(CdlFILE *file);
 IO_Data IO_AsyncReadFile(CdlFILE *file);
 IO_Data IO_Read(const char *path);
+IO_Data IO_ReadOptional(const char *path, uint32_t *out_size);
 IO_Data IO_AsyncRead(const char *path);
 bool IO_IsSeeking(void);
 bool IO_IsReading(void);
