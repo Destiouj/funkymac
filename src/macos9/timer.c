@@ -94,7 +94,7 @@ void Timer_Reset(void)
     g_start_us = now_us();
     timer.timer_irq_count = 0;
     g_last_ticks = 0;
-    g_delta = 0;
+    g_delta = (int)(TICKS_PER_SEC / 60);
     g_next_fps_tick = TICKS_PER_SEC;
     g_framecount = 0;
 }
@@ -102,7 +102,10 @@ void Timer_Reset(void)
 void Timer_CalcDT(void)
 {
     uint64_t t = Timer_GetTime();
-    g_delta = (t > g_last_ticks) ? (int)(t - g_last_ticks) : 0;
+    uint64_t diff = (t > g_last_ticks) ? (t - g_last_ticks) : 0;
+    if (diff > (uint64_t)(TICKS_PER_SEC / 10))
+        diff = (uint64_t)(TICKS_PER_SEC / 10);
+    g_delta = (int)diff;
     g_last_ticks = t;
 }
 

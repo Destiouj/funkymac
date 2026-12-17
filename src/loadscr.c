@@ -38,6 +38,9 @@ void LoadScr_Start(void)
     
     while (!Trans_Idle())
     {
+        if (!PSX_Running())
+            break;
+        Timer_CalcDT();
         //Draw loading screen and end frame
         Trans_Tick();
         Gfx_DrawTex(&loading_tex, &loading_src, &loading_dst);
@@ -58,6 +61,9 @@ void LoadScr_End(void)
     Gfx_DisableClear();
     while (!Trans_Tick())
     {
+        if (!PSX_Running())
+            break;
+        Timer_CalcDT();
         Gfx_Flip();
     }
     Gfx_EnableClear();
