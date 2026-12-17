@@ -57,7 +57,7 @@ def parse_archives(cmake_path: Path):
 
 
 MOM_JSON = """{
-    "spec": 4,
+    "spec": "CHAR_SPEC_MOMHAIR",
     "health_i": 4,
     "health_bar": "0xFFD8558E",
     "focus": [[65, 1], [-130, 1], [1, 1]],
