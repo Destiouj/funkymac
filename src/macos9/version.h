@@ -1,0 +1,6 @@
+#ifndef FUNKYMAC_VERSION_H
+#define FUNKYMAC_VERSION_H
+
+#define FUNKYMAC_VERSION "0.1.0"
+
+#endif
