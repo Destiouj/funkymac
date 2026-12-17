@@ -6,42 +6,65 @@ on:
     branches: [main]
     paths:
       - "tools/build_base_data.py"
+      - "tools/pack_installer.py"
+      - "installer/**"
+      - ".github/workflows/data-pack.yml"
 
 permissions:
   contents: write
 
+env:
+  RETRO68_DEPS: >-
+    cmake ninja-build g++ libgmp-dev libmpfr-dev libmpc-dev
+    libboost-all-dev bison flex texinfo ruby
+
 jobs:
   data:
-    name: Build & Publish Base Data Pack
+    name: Build & Publish Self-Extracting OS 9 Data Installer
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install pack deps
+      - name: Restore Retro68 toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/opt/retro68
+          key: retro68-${{ runner.os }}-${{ hashFiles('toolchain/build.sh') }}
+          fail-on-cache-miss: true
+      - name: Install build deps
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q g++ hfsutils
+          sudo apt-get install -y -q $RETRO68_DEPS
+      - name: Build native Mac OS 9 installer stub
+        run: |
+          . toolchain/find.sh
+          tc=$RETRO68/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake -S . -B build/ppc -G Ninja -DCMAKE_TOOLCHAIN_FILE="$tc"
+          cmake --build build/ppc --target FunkyMacInstaller
+          ls -lh build/ppc/FunkyMacInstaller.bin
       - name: Clone PSn00bFunkin base assets
         run: git clone --depth 1 https://github.com/UNSTOP4BLE/PSn00bFunkin.git /tmp/PSn00bFunkin
-      - name: Build FunkyMac Data pack (.img.bin.gz + .img.hqx)
+      - name: Build Base Data assets and pack OS 9 Self-Extracting Installer
         run: |
           mkdir -p build/data
           python3 tools/build_base_data.py \
             --psx-dir /tmp/PSn00bFunkin \
             --out-dir /tmp/pack \
-            --work-dir /tmp/work \
-            --hfs-img /tmp/FunkyMac-Data.img \
-            --macbin /tmp/FunkyMac-Data.img.bin \
-            --binhex "$GITHUB_WORKSPACE/build/data/FunkyMac-Data.img.hqx"
-          gzip -6 -c /tmp/FunkyMac-Data.img.bin > "$GITHUB_WORKSPACE/build/data/FunkyMac-Data.img.bin.gz"
+            --work-dir /tmp/work
+          python3 tools/pack_installer.py \
+            --stub-bin build/ppc/FunkyMacInstaller.bin \
+            --data-dir /tmp/pack \
+            --work-dir /tmp/inst_work \
+            --out-bin "$GITHUB_WORKSPACE/build/data/FunkyMac-Data-Installer.app.bin" \
+            --out-hqx "$GITHUB_WORKSPACE/build/data/FunkyMac-Data-Installer.hqx"
           ls -lh build/data/
-      - name: Upload Base Data Pack artifacts
+      - name: Upload Data Installer artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: FunkyMac-Data
+          name: FunkyMac-Data-Installer
           path: |
-            build/data/FunkyMac-Data.img.bin.gz
-            build/data/FunkyMac-Data.img.hqx
+            build/data/FunkyMac-Data-Installer.app.bin
+            build/data/FunkyMac-Data-Installer.hqx
           if-no-files-found: error
       - name: Publish data-latest GitHub Release
         env:
@@ -49,15 +72,19 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           TAG="data-latest"
-          BINGZ="build/data/FunkyMac-Data.img.bin.gz"
-          HQX="build/data/FunkyMac-Data.img.hqx"
-          NOTES="Base game Data/ (Weeks 1-6 including MOM.CHR, menus, characters, charts, music, SFX) and empty Mods/ override folder for FunkyMac.\n\n- **FunkyMac-Data.img.bin.gz** (Recommended, smallest): Compressed MacBinary Disk Copy 6 image (\`ROhd\`/\`ddsk\`). Double-click in Mac OS 9 StuffIt Expander to unpack \`FunkyMac-Data.img\` with its native Disk Copy icon, then double-click to mount \`FunkyMac Data\`.\n- **FunkyMac-Data.img.hqx**: Classic BinHex 4.0 Disk Copy 6 image (\`ROhd\`/\`ddsk\`) for StuffIt Expander on any classic Mac."
+          BIN="build/data/FunkyMac-Data-Installer.app.bin"
+          HQX="build/data/FunkyMac-Data-Installer.hqx"
+          NOTES="Native PowerPC Mac OS 9 **Self-Extracting Data Installer** (Weeks 1-6 including \`MOM.CHR\`, menus, characters, charts, music, SFX, and \`Mods/\`).\n\n### How to Install on Mac OS 9\n1. Download **\`FunkyMac-Data-Installer.hqx\`** (classic BinHex 4.0) or **\`FunkyMac-Data-Installer.app.bin\`** (MacBinary II, smaller/faster).\n2. Decode with StuffIt Expander to get the **\`FunkyMac Data Installer\`** Mac OS 9 application.\n3. Put it in your FunkyMac folder and **double-click it** — it decompresses and installs \`Data/\` and \`Mods/\` automatically with a native OS 9 progress bar!\n4. Launch \`FunkyMac\` and play!"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$BINGZ" "$HQX" --repo "$GITHUB_REPOSITORY" --clobber
+            for old in FunkyMac-Data.img FunkyMac-Data.img.bin.gz FunkyMac-Data.img.hqx FunkyMac-Data.tar.gz; do
+              gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" -y >/dev/null 2>&1 || true
+            done
+            gh release upload "$TAG" "$BIN" "$HQX" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "FunkyMac Base Data Installer" --notes "$(printf '%b' "$NOTES")"
           else
-            gh release create "$TAG" "$BINGZ" "$HQX" \
+            gh release create "$TAG" "$BIN" "$HQX" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$SHA" \
-              --title "FunkyMac Base Data Pack" \
+              --title "FunkyMac Base Data Installer" \
               --notes "$(printf '%b' "$NOTES")"
           fi

@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths-ignore:
       - "tools/build_base_data.py"
+      - "tools/pack_installer.py"
+      - "installer/**"
       - ".github/workflows/data-pack.yml"
   pull_request:
   workflow_dispatch:

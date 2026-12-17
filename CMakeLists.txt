@@ -59,6 +59,15 @@ if(FUNKYMAC_MACOS9)
     target_compile_options(FunkyMac PRIVATE -O2 -Wall -Wno-unused-parameter -Wno-unused-variable -Wno-sign-compare -Wno-missing-field-initializers)
     target_compile_definitions(FunkyMac PRIVATE FUNKYMAC_MACOS9=1 FUNKYMAC_BIG_ENDIAN=1)
     target_link_libraries(FunkyMac m)
+
+    add_application(FunkyMacInstaller
+        installer/main.c
+        installer/inflate.c
+        installer/installer.r
+        CREATOR FMDI
+    )
+    target_include_directories(FunkyMacInstaller PRIVATE ${CMAKE_SOURCE_DIR}/installer)
+    target_compile_options(FunkyMacInstaller PRIVATE -O2 -Wall -Wno-unused-parameter)
 else()
     add_executable(test_funkymac
         tests/test_funkymac.c
