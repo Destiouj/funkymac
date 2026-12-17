@@ -629,9 +629,11 @@ def main():
         voices = sdir / "Voices.ogg"
         manifest = work_dir / "music" / f"{week}_{song_num}.txt"
         manifest.parent.mkdir(parents=True, exist_ok=True)
-        lines = [f'"{inst}" 1.0 0.0', f'"{inst}" 0.0 1.0']
+        inst_rel = os.path.relpath(inst, manifest.parent)
+        lines = [f'"{inst_rel}" 1.0 0.0', f'"{inst_rel}" 0.0 1.0']
         if voices.exists():
-            lines.append(f'"{voices}" 0.5 0.5')
+            voices_rel = os.path.relpath(voices, manifest.parent)
+            lines.append(f'"{voices_rel}" 0.5 0.5')
         manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
         out_vag = music_dir / f"{week}_{song_num}.VAG"
         vag_jobs.append(([vagpak, str(out_vag), str(manifest)], None))
@@ -639,7 +641,9 @@ def main():
     freaky = soft_dir / "assets/preload/music/freakyMenu.ogg"
     if freaky.exists():
         fman = work_dir / "music" / "freaky.txt"
-        fman.write_text(f'"{freaky}" 1.0 0.0\n"{freaky}" 0.0 1.0\n', encoding="utf-8")
+        fman.parent.mkdir(parents=True, exist_ok=True)
+        frel = os.path.relpath(freaky, fman.parent)
+        fman.write_text(f'"{frel}" 1.0 0.0\n"{frel}" 0.0 1.0\n', encoding="utf-8")
         vag_jobs.append(([vagpak, str(music_dir / "FREAKY.VAG"), str(fman)], None))
 
     print(f"[softmod] converting {len(chart_jobs)} charts and {len(vag_jobs)} audio tracks...")
