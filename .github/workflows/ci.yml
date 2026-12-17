@@ -98,9 +98,38 @@ jobs:
             build/ppc/dist/FunkyMac-${{ steps.meta.outputs.version }}.hqx
           if-no-files-found: error
 
+  data:
+    name: Build Base Data Pack
+    needs: ppc
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pack deps
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q g++ zip
+      - name: Clone PSn00bFunkin base assets
+        run: git clone --depth 1 https://github.com/UNSTOP4BLE/PSn00bFunkin.git /tmp/PSn00bFunkin
+      - name: Build FunkyMac Data pack
+        env:
+          VERSION: ${{ needs.ppc.outputs.version }}
+        run: |
+          python3 tools/build_base_data.py --psx-dir /tmp/PSn00bFunkin --out-dir /tmp/pack --work-dir /tmp/work
+          mkdir -p build/data
+          (cd /tmp/pack && zip -r -q "$GITHUB_WORKSPACE/build/data/FunkyMac-Data-${VERSION}.zip" Data Mods README-Install.txt)
+          ls -lh "build/data/FunkyMac-Data-${VERSION}.zip"
+      - name: Upload Base Data Pack
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FunkyMac-Data-${{ needs.ppc.outputs.version }}
+          path: build/data/FunkyMac-Data-${{ needs.ppc.outputs.version }}.zip
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
-    needs: ppc
+    needs: [ppc, data]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -124,11 +153,12 @@ jobs:
           TAG="v${VERSION}"
           APP="artifacts/FunkyMac-${VERSION}.app.bin"
           HQX="artifacts/FunkyMac-${VERSION}.hqx"
-          NOTES=$(printf "## FunkyMac %s (%s)\n\nNative Friday Night Funkin' engine for PowerPC Mac OS 9.\n" "$VERSION" "$SHORT")
+          DATA="artifacts/FunkyMac-Data-${VERSION}.zip"
+          NOTES=$(printf "## FunkyMac %s (%s)\n\nNative Friday Night Funkin' engine for PowerPC Mac OS 9.\n\n### Quick Start\n1. Download \`FunkyMac-%s.app.bin\` (or \`.hqx\`) and \`FunkyMac-Data-%s.zip\`.\n2. Decode the app with StuffIt Expander and place \`Data/\` and \`Mods/\` in the same folder as \`FunkyMac\`.\n3. Launch \`FunkyMac\`!\n" "$VERSION" "$SHORT" "$VERSION" "$VERSION")
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APP" "$HQX" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$APP" "$HQX" "$DATA" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "$APP" "$HQX" \
+            gh release create "$TAG" "$APP" "$HQX" "$DATA" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$SHA" \
               --title "FunkyMac ${VERSION} (${SHORT})" \
