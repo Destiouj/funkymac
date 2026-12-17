@@ -47,16 +47,37 @@ void Char_Generic_Tick(Character *character)
 
     if (character->spec == CHAR_SPEC_MOMHAIR && g_mom_hair_loaded)
     {
-        const CharFrame *cf = &character->frames[character->frame];
+        int ox = -54, oy = -188, row = 0;
+        switch (character->animatable.anim)
+        {
+            case CharAnim_Left:
+            case CharAnim_LeftAlt:
+                ox = -74; oy = -176; row = 1;
+                break;
+            case CharAnim_Down:
+            case CharAnim_DownAlt:
+                ox = -54; oy = -126; row = 0;
+                break;
+            case CharAnim_Up:
+            case CharAnim_UpAlt:
+                ox = -50; oy = -206; row = 0;
+                break;
+            case CharAnim_Right:
+            case CharAnim_RightAlt:
+                ox = -14; oy = -176; row = 0;
+                break;
+            default:
+                ox = -54; oy = -188; row = 0;
+                break;
+        }
         int hf = (int)((Timer_GetAnimfCount() >> 1) & 1);
-        int row = (character->animatable.anim == CharAnim_Left || character->animatable.anim == CharAnim_LeftAlt) ? 1 : 0;
-        RECT hsrc = {(int16_t)(hf * 128), (int16_t)(row * 128), 128, 128};
-        fixed_t hx = character->x - stage.camera.x - FIXED_MUL(FIXED_DEC(cf->off[0] + 34, 1), character->scale);
-        fixed_t hy = character->y - stage.camera.y - FIXED_MUL(FIXED_DEC(cf->off[1] + 24, 1), character->scale);
+        RECT hsrc = {(int16_t)(hf * 128), (int16_t)(row * 128), 127, 127};
+        fixed_t hx = character->x - stage.camera.x + FIXED_MUL(FIXED_DEC(ox, 1), character->scale);
+        fixed_t hy = character->y - stage.camera.y + FIXED_MUL(FIXED_DEC(oy, 1), character->scale);
         RECT_FIXED hdst = {
             hx, hy,
-            FIXED_MUL(FIXED_DEC(128, 1), character->scale),
-            FIXED_MUL(FIXED_DEC(128, 1), character->scale)
+            FIXED_MUL(FIXED_DEC(127, 1), character->scale),
+            FIXED_MUL(FIXED_DEC(127, 1), character->scale)
         };
         Stage_DrawTex(&g_mom_hair_tex, &hsrc, &hdst, stage.camera.bzoom);
     }
