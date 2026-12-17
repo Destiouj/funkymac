@@ -279,8 +279,7 @@ void Menu_Load(MenuPage page)
     {
         case MenuPage_Opening:
             //Get funny message to use
-            //Do this here so timing is less reliant on VSync
-            menu.page_state.opening.funny_message = ((*((volatile uint32_t*)0xBF801120)) >> 3) % COUNT_OF(funny_messages); //sysclk seeding
+            menu.page_state.opening.funny_message = (uint8_t)((Timer_GetTimeint32() >> 3) % COUNT_OF(funny_messages));
             break;
         default:
             break;

@@ -40,7 +40,7 @@ typedef struct FmSndCommand {
     int32_t param2;
 } FmSndCommand;
 
-typedef struct FmExtSoundHeader {
+typedef struct __attribute__((packed)) FmExtSoundHeader {
     Ptr samplePtr;
     uint32_t numChannels;
     uint32_t sampleRate;
@@ -59,6 +59,10 @@ typedef struct FmExtSoundHeader {
     uint32_t futureUse3;
     uint32_t futureUse4;
 } FmExtSoundHeader;
+
+_Static_assert(sizeof(FmExtSoundHeader) == 64, "FmExtSoundHeader must be 64 bytes");
+_Static_assert(offsetof(FmExtSoundHeader, numFrames) == 22, "FmExtSoundHeader.numFrames must be at offset 22");
+_Static_assert(offsetof(FmExtSoundHeader, sampleSize) == 48, "FmExtSoundHeader.sampleSize must be at offset 48");
 
 typedef void *FmSndChanPtr;
 typedef void *FmUPP;
