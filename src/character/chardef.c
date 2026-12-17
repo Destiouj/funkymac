@@ -2,6 +2,16 @@
 #include "../stage.h"
 #include "../mutil.h"
 #include "../random.h"
+#include "../timer.h"
+
+static Gfx_Tex g_mom_hair_tex;
+static bool g_mom_hair_loaded = false;
+
+void Char_MomHair_Load(void)
+{
+    Gfx_LoadTex(&g_mom_hair_tex, IO_Read("\\CHAR\\MOMHAIR.TIM;1"), GFX_LOADTEX_FREE);
+    g_mom_hair_loaded = true;
+}
 
 void Char_Generic_Tick(Character *character)
 {
@@ -34,6 +44,22 @@ void Char_Generic_Tick(Character *character)
     //Animate and draw
     Animatable_Animate(&character->animatable, (void*)character, Char_SetFrame);
     Character_Draw(character, &character->tex, &character->frames[character->frame]);
+
+    if (character->spec == CHAR_SPEC_MOMHAIR && g_mom_hair_loaded)
+    {
+        const CharFrame *cf = &character->frames[character->frame];
+        int hf = (int)((Timer_GetAnimfCount() >> 1) & 1);
+        int row = (character->animatable.anim == CharAnim_Left || character->animatable.anim == CharAnim_LeftAlt) ? 1 : 0;
+        RECT hsrc = {(int16_t)(hf * 128), (int16_t)(row * 128), 128, 128};
+        fixed_t hx = character->x - stage.camera.x - FIXED_MUL(FIXED_DEC(cf->off[0] + 34, 1), character->scale);
+        fixed_t hy = character->y - stage.camera.y - FIXED_MUL(FIXED_DEC(cf->off[1] + 24, 1), character->scale);
+        RECT_FIXED hdst = {
+            hx, hy,
+            FIXED_MUL(FIXED_DEC(128, 1), character->scale),
+            FIXED_MUL(FIXED_DEC(128, 1), character->scale)
+        };
+        Stage_DrawTex(&g_mom_hair_tex, &hsrc, &hdst, stage.camera.bzoom);
+    }
 }
 
 void Char_Generic_SetAnim(Character *character, uint8_t anim)

@@ -106,6 +106,7 @@ Character *Character_FromFile(Character *this, const char *path, fixed_t x, fixe
             this->set_anim = GirlFriend_Generic_SetAnim;
             break;
         case CHAR_SPEC_MOMHAIR:
+            Char_MomHair_Load();
             this->tick = Char_Generic_Tick;
             this->set_anim = Char_Generic_SetAnim;
             break;

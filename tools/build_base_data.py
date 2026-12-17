@@ -6,11 +6,14 @@ funkintimconv, funkinchrpak, funkinvagpak), converts all PNG/JSON/OGG assets, an
 lays out the exact Data/ directory tree from funkin.xml (plus an empty Mods/ folder).
 """
 import argparse
+import binascii
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -57,7 +60,7 @@ MOM_JSON = """{
     "spec": 4,
     "health_i": 4,
     "health_bar": "0xFFD8558E",
-    "focus": [[65, 1], [-115, 1], [1, 1]],
+    "focus": [[65, 1], [-130, 1], [1, 1]],
     "scale": [1, 1],
 
     "struct": [
@@ -142,12 +145,166 @@ def build_hfs_image(out_dir: Path, img_path: Path, vol_name: str = "FunkyMac Dat
     print(f"[hfs] done ({img_path.stat().st_size / (1024 * 1024):.1f} MB)")
 
 
+def write_macbinary(data_path: Path, out_path: Path, mac_name: str, ftype: bytes = b"ROhd", creator: bytes = b"ddsk"):
+    """Wrap a raw file in MacBinary II with Finder Type/Creator (default: Disk Copy 6 ROhd/ddsk)."""
+    name_b = mac_name.encode("mac_roman", errors="replace")[:63]
+    dlen = data_path.stat().st_size
+    mac_epoch = int(time.time()) + 2082844800  # 1904-01-01 epoch
+
+    hdr = bytearray(128)
+    hdr[0] = 0
+    hdr[1] = len(name_b)
+    hdr[2 : 2 + len(name_b)] = name_b
+    hdr[65:69] = ftype[:4]
+    hdr[69:73] = creator[:4]
+    struct.pack_into(">II", hdr, 83, dlen, 0)
+    struct.pack_into(">II", hdr, 91, mac_epoch, mac_epoch)
+    hdr[122] = 129  # MacBinary II version
+    hdr[123] = 129  # Min version to read
+    crc = binascii.crc_hqx(bytes(hdr[:124]), 0)
+    struct.pack_into(">H", hdr, 124, crc)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "wb") as fout, open(data_path, "rb") as fin:
+        fout.write(hdr)
+        shutil.copyfileobj(fin, fout, 1024 * 1024)
+        rem = dlen & 127
+        if rem:
+            fout.write(b"\x00" * (128 - rem))
+    print(f"[macbin] wrote {out_path} ({out_path.stat().st_size / (1024 * 1024):.1f} MB)")
+
+
+_HQX_TABLE = b'!"#$%&\'()*+,-012345689@ABCDEFGHIJKLMNPQRSTUVXYZ[`abcdefhijklmpqr'
+
+
+def _rle90_chunk(data: bytes) -> bytes:
+    """Fast BinHex 4.0 RLE90 encoder: escapes 0x90 and compresses long zero runs."""
+    out = bytearray()
+    n = len(data)
+    i = 0
+    while i < n:
+        # Fast-skip non-zero, non-0x90 spans in C via find? Check 0x00 runs of >= 4
+        b = data[i]
+        if b == 0x90:
+            out.append(0x90)
+            out.append(0x00)
+            i += 1
+        elif b == 0 and i + 3 < n and data[i + 1] == 0 and data[i + 2] == 0 and data[i + 3] == 0:
+            j = i + 4
+            lim = min(n, i + 255)
+            while j < lim and data[j] == 0:
+                j += 1
+            out.append(0x00)
+            out.append(0x90)
+            out.append(j - i)
+            i = j
+        else:
+            out.append(b)
+            i += 1
+    return bytes(out)
+
+
+def write_binhex(data_path: Path, out_path: Path, mac_name: str, ftype: bytes = b"ROhd", creator: bytes = b"ddsk"):
+    """Encode a file as BinHex 4.0 (.hqx) with Finder Type/Creator (default: Disk Copy 6 ROhd/ddsk)."""
+    name_b = mac_name.encode("mac_roman", errors="replace")[:63]
+    dlen = data_path.stat().st_size
+
+    hdr = bytearray()
+    hdr.append(len(name_b))
+    hdr.extend(name_b)
+    hdr.append(0)
+    hdr.extend(ftype[:4])
+    hdr.extend(creator[:4])
+    hdr.extend(struct.pack(">HII", 0, dlen, 0))
+    hcrc = binascii.crc_hqx(bytes(hdr), 0)
+    hdr.extend(struct.pack(">H", hcrc))
+
+    # Compute data fork CRC in streaming chunks
+    dcrc = 0
+    with open(data_path, "rb") as fin:
+        while True:
+            buf = fin.read(1024 * 1024)
+            if not buf:
+                break
+            dcrc = binascii.crc_hqx(buf, dcrc)
+
+    rcrc = binascii.crc_hqx(b"", 0)
+    tail = struct.pack(">HH", dcrc, rcrc)
+
+    # Stream RLE90 -> 6-bit BinHex lines (64 chars/line)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "wb") as fout, open(data_path, "rb") as fin:
+        fout.write(b"(This file must be converted with BinHex 4.0)\r\n\r\n:")
+        col = 1
+        rem_bytes = b""
+
+        def emit_raw(chunk: bytes):
+            nonlocal col, rem_bytes
+            rle = rem_bytes + _rle90_chunk(chunk)
+            n3 = (len(rle) // 3) * 3
+            rem_bytes = rle[n3:]
+            if n3 == 0:
+                return
+            # Encode 3 bytes -> 4 HQX chars
+            chars = bytearray((n3 // 3) * 4)
+            tbl = _HQX_TABLE
+            o = 0
+            for k in range(0, n3, 3):
+                v = (rle[k] << 16) | (rle[k + 1] << 8) | rle[k + 2]
+                chars[o] = tbl[(v >> 18) & 63]
+                chars[o + 1] = tbl[(v >> 12) & 63]
+                chars[o + 2] = tbl[(v >> 6) & 63]
+                chars[o + 3] = tbl[v & 63]
+                o += 4
+            # Wrap at 64 chars
+            pos = 0
+            clen = len(chars)
+            while pos < clen:
+                take = min(64 - col, clen - pos)
+                fout.write(chars[pos : pos + take])
+                pos += take
+                col += take
+                if col == 64:
+                    fout.write(b"\r\n")
+                    col = 0
+
+        emit_raw(bytes(hdr))
+        while True:
+            buf = fin.read(256 * 1024)
+            if not buf:
+                break
+            emit_raw(buf)
+        emit_raw(tail)
+
+        # Flush final 1-2 leftover bytes
+        if rem_bytes:
+            tbl = _HQX_TABLE
+            if len(rem_bytes) == 1:
+                v = rem_bytes[0] << 16
+                fin_chars = bytes([tbl[(v >> 18) & 63], tbl[(v >> 12) & 63]])
+            else:
+                v = (rem_bytes[0] << 16) | (rem_bytes[1] << 8)
+                fin_chars = bytes([tbl[(v >> 18) & 63], tbl[(v >> 12) & 63], tbl[(v >> 6) & 63]])
+            for ch in fin_chars:
+                if col == 64:
+                    fout.write(b"\r\n")
+                    col = 0
+                fout.write(bytes([ch]))
+                col += 1
+        if col == 64:
+            fout.write(b"\r\n")
+        fout.write(b":\r\n")
+    print(f"[binhex] wrote {out_path} ({out_path.stat().st_size / (1024 * 1024):.1f} MB)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--psx-dir", required=True, help="Path to PSn00bFunkin checkout")
     ap.add_argument("--out-dir", required=True, help="Output staging directory (will create Data/ and Mods/)")
     ap.add_argument("--work-dir", required=True, help="Scratch build directory for tools and intermediate files")
     ap.add_argument("--hfs-img", default="", help="Optional output path for native Mac OS 9 HFS .img disk image")
+    ap.add_argument("--macbin", default="", help="Optional output path for MacBinary II (.img.bin) Disk Copy image")
+    ap.add_argument("--binhex", default="", help="Optional output path for BinHex 4.0 (.img.hqx) Disk Copy image")
     args = ap.parse_args()
 
     psx_dir = Path(args.psx_dir).resolve()
@@ -292,7 +449,12 @@ def main():
     print(f"[done] Packaged {copied} files into {data_dir} ({total_mb:.1f} MB)")
 
     if args.hfs_img:
-        build_hfs_image(out_dir, Path(args.hfs_img).resolve())
+        img_path = Path(args.hfs_img).resolve()
+        build_hfs_image(out_dir, img_path)
+        if args.macbin:
+            write_macbinary(img_path, Path(args.macbin).resolve(), img_path.name)
+        if args.binhex:
+            write_binhex(img_path, Path(args.binhex).resolve(), img_path.name)
 
 
 if __name__ == "__main__":

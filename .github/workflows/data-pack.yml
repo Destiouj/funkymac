@@ -23,23 +23,25 @@ jobs:
           sudo apt-get install -y -q g++ hfsutils
       - name: Clone PSn00bFunkin base assets
         run: git clone --depth 1 https://github.com/UNSTOP4BLE/PSn00bFunkin.git /tmp/PSn00bFunkin
-      - name: Build FunkyMac Data pack (HFS .img + .tar.gz)
+      - name: Build FunkyMac Data pack (.img.bin.gz + .img.hqx)
         run: |
           mkdir -p build/data
           python3 tools/build_base_data.py \
             --psx-dir /tmp/PSn00bFunkin \
             --out-dir /tmp/pack \
             --work-dir /tmp/work \
-            --hfs-img "$GITHUB_WORKSPACE/build/data/FunkyMac-Data.img"
-          (cd /tmp/pack && tar -czf "$GITHUB_WORKSPACE/build/data/FunkyMac-Data.tar.gz" Data Mods README-Install.txt)
+            --hfs-img /tmp/FunkyMac-Data.img \
+            --macbin /tmp/FunkyMac-Data.img.bin \
+            --binhex "$GITHUB_WORKSPACE/build/data/FunkyMac-Data.img.hqx"
+          gzip -6 -c /tmp/FunkyMac-Data.img.bin > "$GITHUB_WORKSPACE/build/data/FunkyMac-Data.img.bin.gz"
           ls -lh build/data/
       - name: Upload Base Data Pack artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: FunkyMac-Data
           path: |
-            build/data/FunkyMac-Data.img
-            build/data/FunkyMac-Data.tar.gz
+            build/data/FunkyMac-Data.img.bin.gz
+            build/data/FunkyMac-Data.img.hqx
           if-no-files-found: error
       - name: Publish data-latest GitHub Release
         env:
@@ -47,13 +49,13 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           TAG="data-latest"
-          IMG="build/data/FunkyMac-Data.img"
-          TGZ="build/data/FunkyMac-Data.tar.gz"
-          NOTES="Base game Data/ (Weeks 1-6 including MOM.CHR, menus, characters, charts, music, SFX) and empty Mods/ override folder for FunkyMac.\n\n- **FunkyMac-Data.img**: Native Mac OS 9 HFS disk image (double-click in OS 9 Disk Copy or mount in SheepShaver/QEMU).\n- **FunkyMac-Data.tar.gz**: Compressed archive for StuffIt Expander on Mac OS 9."
+          BINGZ="build/data/FunkyMac-Data.img.bin.gz"
+          HQX="build/data/FunkyMac-Data.img.hqx"
+          NOTES="Base game Data/ (Weeks 1-6 including MOM.CHR, menus, characters, charts, music, SFX) and empty Mods/ override folder for FunkyMac.\n\n- **FunkyMac-Data.img.bin.gz** (Recommended, smallest): Compressed MacBinary Disk Copy 6 image (\`ROhd\`/\`ddsk\`). Double-click in Mac OS 9 StuffIt Expander to unpack \`FunkyMac-Data.img\` with its native Disk Copy icon, then double-click to mount \`FunkyMac Data\`.\n- **FunkyMac-Data.img.hqx**: Classic BinHex 4.0 Disk Copy 6 image (\`ROhd\`/\`ddsk\`) for StuffIt Expander on any classic Mac."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$IMG" "$TGZ" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$BINGZ" "$HQX" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "$IMG" "$TGZ" \
+            gh release create "$TAG" "$BINGZ" "$HQX" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$SHA" \
               --title "FunkyMac Base Data Pack" \

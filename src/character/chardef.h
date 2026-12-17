@@ -5,6 +5,7 @@
 
 void Char_Generic_Tick(Character *character);
 void Char_Generic_SetAnim(Character *character, uint8_t anim);
+void Char_MomHair_Load(void);
 
 
 void Char_Ghost_Tick(Character *character);                                                                                                                
