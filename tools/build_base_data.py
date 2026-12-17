@@ -53,11 +53,101 @@ def parse_archives(cmake_path: Path):
     return archives
 
 
+MOM_JSON = """{
+    "spec": 4,
+    "health_i": 4,
+    "health_bar": "0xFFD8558E",
+    "focus": [[65, 1], [-115, 1], [1, 1]],
+    "scale": [1, 1],
+
+    "struct": [
+        "Mom_ArcMain_Idle0",
+        "Mom_ArcMain_Idle1",
+        "Mom_ArcMain_Left",
+        "Mom_ArcMain_Down",
+        "Mom_ArcMain_Up",
+        "Mom_ArcMain_Right"
+    ],
+
+    "frames": [
+        ["Mom_ArcMain_Idle0", [  0, 0,  83, 177], [41, 173]],
+        ["Mom_ArcMain_Idle0", [128, 0,  82, 179], [41, 175]],
+        ["Mom_ArcMain_Idle1", [  0, 0,  82, 180], [41, 176]],
+        ["Mom_ArcMain_Idle1", [128, 0,  82, 180], [41, 176]],
+
+        ["Mom_ArcMain_Left",  [  0, 0, 127, 166], [63, 162]],
+        ["Mom_ArcMain_Left",  [128, 0, 124, 167], [61, 163]],
+
+        ["Mom_ArcMain_Down",  [  0, 0,  97, 113], [48, 109]],
+        ["Mom_ArcMain_Down",  [133, 0,  91, 116], [45, 112]],
+
+        ["Mom_ArcMain_Up",    [  0, 0,  71, 200], [35, 196]],
+        ["Mom_ArcMain_Up",    [128, 0,  71, 198], [35, 194]],
+
+        ["Mom_ArcMain_Right", [  0, 0, 122, 163], [42, 159]],
+        ["Mom_ArcMain_Right", [128, 0, 117, 164], [42, 160]]
+    ],
+
+    "animation": [
+        [2, [ 1,  2,  3,  0, "ASCR_BACK", 1]],
+        [2, [ 4,  5, "ASCR_BACK", 1]],
+        [0, ["ASCR_CHGANI", "CharAnim_Idle"]],
+        [2, [ 6,  7, "ASCR_BACK", 1]],
+        [0, ["ASCR_CHGANI", "CharAnim_Idle"]],
+        [2, [ 8,  9, "ASCR_BACK", 1]],
+        [0, ["ASCR_CHGANI", "CharAnim_Idle"]],
+        [2, [10, 11, "ASCR_BACK", 1]],
+        [0, ["ASCR_CHGANI", "CharAnim_Idle"]]
+    ],
+
+    "archive": "\\\\CHAR\\\\MOM.ARC;1",
+
+    "textures": [
+        "idle0.tim",
+        "idle1.tim",
+        "left.tim",
+        "down.tim",
+        "up.tim",
+        "right.tim"
+    ]
+}
+"""
+
+
+def build_hfs_image(out_dir: Path, img_path: Path, vol_name: str = "FunkyMac Data"):
+    total_bytes = sum(p.stat().st_size for p in out_dir.rglob("*") if p.is_file())
+    # HFS overhead + comfortable headroom, rounded up to whole MB
+    size_mb = max(8, int((total_bytes * 1.15) // (1024 * 1024)) + 6)
+    img_path.parent.mkdir(parents=True, exist_ok=True)
+    if img_path.exists():
+        img_path.unlink()
+    print(f"[hfs] creating {size_mb} MB native Mac OS 9 HFS image: {img_path}")
+    run(["dd", "if=/dev/zero", f"of={img_path}", "bs=1M", f"count={size_mb}"])
+    run(["hformat", "-l", vol_name, str(img_path)])
+    run(["hmount", str(img_path)])
+    try:
+        # Create directories first (sorted by depth)
+        dirs = sorted((p for p in out_dir.rglob("*") if p.is_dir()), key=lambda p: len(p.parts))
+        for d in dirs:
+            hfs_dir = ":" + ":".join(d.relative_to(out_dir).parts)
+            run(["hmkdir", hfs_dir])
+        # Copy files (-t for .txt so Mac CR line endings + TEXT type, -r for binary data fork)
+        files = sorted(p for p in out_dir.rglob("*") if p.is_file())
+        for f in files:
+            hfs_dst = ":" + ":".join(f.relative_to(out_dir).parts)
+            mode = "-t" if f.suffix.lower() == ".txt" else "-r"
+            run(["hcopy", mode, str(f), hfs_dst])
+    finally:
+        run(["humount"])
+    print(f"[hfs] done ({img_path.stat().st_size / (1024 * 1024):.1f} MB)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--psx-dir", required=True, help="Path to PSn00bFunkin checkout")
     ap.add_argument("--out-dir", required=True, help="Output staging directory (will create Data/ and Mods/)")
     ap.add_argument("--work-dir", required=True, help="Scratch build directory for tools and intermediate files")
+    ap.add_argument("--hfs-img", default="", help="Optional output path for native Mac OS 9 HFS .img disk image")
     args = ap.parse_args()
 
     psx_dir = Path(args.psx_dir).resolve()
@@ -97,6 +187,15 @@ def main():
         out = (build_dir / rel).with_suffix(".chr")
         out.parent.mkdir(parents=True, exist_ok=True)
         jobs.append(([chrpak, str(out), str(js)], None))
+
+    # Upstream PSn00bFunkin ships mom/*.png + mom.arc but omitted mom.json — synthesize it
+    mom_json_src = psx_dir / "iso/characters/mom/mom.json"
+    if not mom_json_src.exists():
+        mom_json_gen = work_dir / "mom.json"
+        mom_json_gen.write_text(MOM_JSON, encoding="utf-8")
+        mom_out = build_dir / "iso/characters/mom/mom.chr"
+        mom_out.parent.mkdir(parents=True, exist_ok=True)
+        jobs.append(([chrpak, str(mom_out), str(mom_json_gen)], None))
 
     # 4. Music TXT -> VAG (interleaved SPU-ADPCM)
     for txt in sorted((psx_dir / "iso/music").rglob("*.txt")):
@@ -191,6 +290,9 @@ def main():
 
     total_mb = sum(p.stat().st_size for p in data_dir.rglob("*") if p.is_file()) / (1024 * 1024)
     print(f"[done] Packaged {copied} files into {data_dir} ({total_mb:.1f} MB)")
+
+    if args.hfs_img:
+        build_hfs_image(out_dir, Path(args.hfs_img).resolve())
 
 
 if __name__ == "__main__":
