@@ -1301,12 +1301,65 @@ static void Stage_LoadGirlfriend(void)
         stage.gf = NULL;
 }
 
+typedef struct
+{
+    StageBack back;
+    Gfx_Tex tex_bg;
+} Back_ModBG;
+
+static void Back_ModBG_DrawBG(StageBack *back)
+{
+    Back_ModBG *this = (Back_ModBG *)back;
+    fixed_t fx = (stage.camera.x * 3) >> 2;
+    fixed_t fy = (stage.camera.y * 3) >> 2;
+    RECT src = {0, 0, 255, 255};
+    RECT_FIXED dst = {
+        FIXED_DEC(-240, 1) - fx,
+        FIXED_DEC(-145, 1) - fy,
+        FIXED_DEC(480, 1),
+        FIXED_DEC(295, 1)
+    };
+    if (stage.prefs.widescreen) {
+        dst.x = FIXED_DEC(-330, 1) - fx;
+        dst.w = FIXED_DEC(660, 1);
+    }
+    Stage_DrawTex(&this->tex_bg, &src, &dst, stage.camera.bzoom);
+}
+
+static void Back_ModBG_Free(StageBack *back)
+{
+    free(back);
+}
+
+static StageBack *Back_ModBG_TryNew(uint8_t week)
+{
+    char bg_path[64];
+    sprintf(bg_path, "\\WEEK%d\\MODBG.TIM;1", week);
+    uint32_t sz = 0;
+    IO_Data tim = IO_ReadOptional(bg_path, &sz);
+    if (!tim)
+        return NULL;
+    Back_ModBG *this = (Back_ModBG *)malloc(sizeof(Back_ModBG));
+    if (!this) {
+        free(tim);
+        return NULL;
+    }
+    this->back.draw_fg = NULL;
+    this->back.draw_md = NULL;
+    this->back.draw_bg = Back_ModBG_DrawBG;
+    this->back.free = Back_ModBG_Free;
+    Gfx_LoadTex(&this->tex_bg, tim, GFX_LOADTEX_FREE);
+    return (StageBack *)this;
+}
+
 static void Stage_LoadStage(void)
 {
-    //Load back
+    //Load back (check Mods/WEEK<n>/MODBG.TIM override first)
     if (stage.back != NULL)
         stage.back->free(stage.back);
-    stage.back = stage.stage_def->back();
+    stage.back = Back_ModBG_TryNew(stage.stage_def->week);
+    if (stage.back == NULL)
+        stage.back = stage.stage_def->back();
 }
 
 static void Stage_LoadChart(void)

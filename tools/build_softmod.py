@@ -213,7 +213,74 @@ def sample_frames(seq, count):
         return []
     if len(seq) <= count:
         return [seq[i % len(seq)] for i in range(count)]
-    return [seq[(i * (len(seq) - 1)) // max(1, count - 1)] for i in range(count)]
+    if count == 2:
+        # Pick the 2 peak energetic pose frames near the start (not the idle-like settle tail)
+        return [seq[0], seq[min(2, len(seq) - 1)]]
+    # 4-frame idle: spread across first ~10 frames for crisp bounce
+    span = min(len(seq) - 1, 10)
+    return [seq[(i * span) // max(1, count - 1)] for i in range(count)]
+
+
+def build_stage_bgs(soft_dir: Path, work_dir: Path, mods_dir: Path, timconv: str):
+    """Composite Soft Mod's custom stage layers into 256x256 8-bit Mods/WEEK*/MODBG.TIM."""
+    assets = soft_dir / "assets"
+    stage_layers = {
+        1: [
+            assets / "week1/alleybg.png",
+            assets / "week1/alleyfloor.png",
+            assets / "week1/floor_shits.png",
+        ],
+        2: [
+            assets / "week2/images/softW2-background.png",
+        ],
+        3: [
+            assets / "week3/images/philly/bg_week_3full.png",
+        ],
+        4: [
+            assets / "week4/images/limo/limoSunsetfull.png",
+            assets / "week4/images/limo/bgLimo.png",
+        ],
+        5: [
+            assets / "week5/images/christmas/bgWalls.png",
+            assets / "week5/images/christmas/christmasTree.png",
+            assets / "week5/images/christmas/fgSnow.png",
+        ],
+        6: [
+            assets / "week6/images/stageback.png",
+            assets / "week6/images/stagefront.png",
+            assets / "week6/images/stagecurtains.png",
+        ],
+    }
+    bg_work = work_dir / "stage_bgs"
+    bg_work.mkdir(parents=True, exist_ok=True)
+    for week, layers in stage_layers.items():
+        existing = [p for p in layers if p.exists()]
+        if not existing:
+            continue
+        base = Image.open(existing[0]).convert("RGBA")
+        canvas = base.resize((256, 256), Image.Resampling.LANCZOS)
+        for lp in existing[1:]:
+            ov = Image.open(lp).convert("RGBA").resize((256, 256), Image.Resampling.LANCZOS)
+            canvas.alpha_composite(ov)
+        # Flatten onto dark backdrop & quantize to 200 opaque colors (8-bit PS1 TIM)
+        flat = Image.new("RGB", (256, 256), (12, 12, 20))
+        flat.paste(canvas, mask=canvas.getchannel("A"))
+        q = flat.quantize(colors=200, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).convert("RGBA")
+        # Lift pure (0,0,0) to (8,8,8) so PS1 colorkey never punches holes in dark shadows
+        qpx = q.load()
+        for y in range(256):
+            for x in range(256):
+                r, g, b, _ = qpx[x, y]
+                if r < 8 and g < 8 and b < 8:
+                    qpx[x, y] = (8, 8, 8, 255)
+        p_png = bg_work / f"week{week}_bg.png"
+        p_txt = bg_work / f"week{week}_bg.png.txt"
+        q.save(p_png)
+        p_txt.write_text("576 256 0 482 8\n", encoding="utf-8")
+        out_tim = mods_dir / f"WEEK{week}" / "MODBG.TIM"
+        out_tim.parent.mkdir(parents=True, exist_ok=True)
+        run([timconv, str(out_tim), str(p_png)])
+        print(f"[stage] built WEEK{week}/MODBG.TIM from {[p.name for p in existing]}")
 
 
 def build_character(cfg: dict, soft_chars: Path, work_dir: Path, mods_dir: Path, timconv: str, arcpak: str, chrpak: str):
@@ -248,6 +315,8 @@ def build_character(cfg: dict, soft_chars: Path, work_dir: Path, mods_dir: Path,
             nw = max(4, int(round(nw * cap)))
             nh = max(4, int(round(nh * cap)))
             im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+            if cfg.get("flip_x"):
+                im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             imgs.append(im)
         return imgs
 
@@ -560,6 +629,7 @@ CHARACTER_SPECS = [
         "out_name": "SENPAI",
         "aliases": ["SENPAIM", "SPIRIT"],
         "xml": "ogbf.xml",
+        "flip_x": True,
         "spec": 0,
         "health_i": 6,
         "health_bar": "0xFF31B0D1",
@@ -657,7 +727,10 @@ def main():
     for cfg in CHARACTER_SPECS:
         build_character(cfg, soft_chars, work_dir, mods_dir, timconv, arcpak, chrpak)
 
-    # 4. Write Mods/MOD.TXT so Story Mode & Freeplay display Soft Mod names
+    # 4. Build custom Soft Mod stage backgrounds (Mods/WEEK1..WEEK6/MODBG.TIM)
+    build_stage_bgs(soft_dir, work_dir, mods_dir, timconv)
+
+    # 5. Write Mods/MOD.TXT so Story Mode & Freeplay display Soft Mod names
     mod_lines = ["# FunkyMac Mod Manifest — Friday Night Funkin': Soft Mod"]
     for idx, wname in enumerate(WEEK_NAMES):
         mod_lines.append(f"week{idx}={wname}")
