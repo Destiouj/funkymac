@@ -40,10 +40,9 @@ enum {
     kVK_Up = 0x7E
 };
 
-static bool key_down(const KeyMap km, int vk)
+static bool key_down(const uint8_t km[16], int vk)
 {
-    const unsigned char *bytes = (const unsigned char *)km;
-    return (bytes[vk >> 3] & (1u << (vk & 7))) != 0;
+    return (km[vk >> 3] & (1u << (vk & 7))) != 0;
 }
 
 void Pad_Init(void)
@@ -56,7 +55,7 @@ void Pad_Quit(void) {}
 
 void Pad_Update(void)
 {
-    KeyMap km;
+    uint8_t km[16];
     GetKeys(km);
 
     uint16_t cur = 0;
