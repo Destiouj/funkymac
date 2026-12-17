@@ -17,9 +17,14 @@ static int g_framecount = 0;
 static uint64_t g_prof_start_us = 0;
 static uint64_t g_prof_total_us = 16667;
 
+typedef struct {
+    uint32_t hi, lo;
+} FmWide;
+extern pascal void Microseconds(FmWide *us);
+
 static uint64_t now_us(void)
 {
-    UnsignedWide uw;
+    FmWide uw;
     Microseconds(&uw);
     return ((uint64_t)uw.hi << 32) | (uint64_t)uw.lo;
 }
