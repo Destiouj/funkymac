@@ -60,7 +60,7 @@ MOM_JSON = """{
     "spec": "CHAR_SPEC_MOMHAIR",
     "health_i": 4,
     "health_bar": "0xFFD8558E",
-    "focus": [[65, 1], [-130, 1], [1, 1]],
+    "focus": [[65, 1], [-115, 1], [1, 1]],
     "scale": [1, 1],
 
     "struct": [
@@ -73,22 +73,22 @@ MOM_JSON = """{
     ],
 
     "frames": [
-        ["Mom_ArcMain_Idle0", [  0, 0,  83, 177], [41, 173]],
-        ["Mom_ArcMain_Idle0", [128, 0,  82, 179], [41, 175]],
-        ["Mom_ArcMain_Idle1", [  0, 0,  82, 180], [41, 176]],
-        ["Mom_ArcMain_Idle1", [128, 0,  82, 180], [41, 176]],
+        ["Mom_ArcMain_Idle0", [  0, 0,  83, 177], [42, 163]],
+        ["Mom_ArcMain_Idle0", [128, 0,  82, 179], [41, 164]],
+        ["Mom_ArcMain_Idle1", [  0, 0,  82, 180], [41, 165]],
+        ["Mom_ArcMain_Idle1", [128, 0,  82, 180], [41, 165]],
 
-        ["Mom_ArcMain_Left",  [  0, 0, 127, 166], [63, 162]],
-        ["Mom_ArcMain_Left",  [128, 0, 124, 167], [61, 163]],
+        ["Mom_ArcMain_Left",  [  0, 0, 127, 166], [70, 151]],
+        ["Mom_ArcMain_Left",  [128, 0, 124, 167], [68, 152]],
 
-        ["Mom_ArcMain_Down",  [  0, 0,  97, 113], [48, 109]],
-        ["Mom_ArcMain_Down",  [133, 0,  91, 116], [45, 112]],
+        ["Mom_ArcMain_Down",  [  0, 0,  97, 113], [41, 111]],
+        ["Mom_ArcMain_Down",  [133, 0,  91, 116], [38, 114]],
 
-        ["Mom_ArcMain_Up",    [  0, 0,  71, 200], [35, 196]],
-        ["Mom_ArcMain_Up",    [128, 0,  71, 198], [35, 194]],
+        ["Mom_ArcMain_Up",    [  0, 0,  71, 200], [34, 196]],
+        ["Mom_ArcMain_Up",    [128, 0,  71, 198], [35, 193]],
 
-        ["Mom_ArcMain_Right", [  0, 0, 122, 163], [42, 159]],
-        ["Mom_ArcMain_Right", [128, 0, 117, 164], [42, 160]]
+        ["Mom_ArcMain_Right", [  0, 0, 122, 163], [62, 150]],
+        ["Mom_ArcMain_Right", [128, 0, 117, 164], [61, 151]]
     ],
 
     "animation": [

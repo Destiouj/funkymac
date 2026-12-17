@@ -45,41 +45,48 @@ void Char_Generic_Tick(Character *character)
     Animatable_Animate(&character->animatable, (void*)character, Char_SetFrame);
     Character_Draw(character, &character->tex, &character->frames[character->frame]);
 
-    if (character->spec == CHAR_SPEC_MOMHAIR && g_mom_hair_loaded)
+    if (character->spec == CHAR_SPEC_MOMHAIR && g_mom_hair_loaded && character->frame < 12)
     {
-        int ox = -54, oy = -188, row = 0;
-        switch (character->animatable.anim)
-        {
-            case CharAnim_Left:
-            case CharAnim_LeftAlt:
-                ox = -74; oy = -176; row = 1;
-                break;
-            case CharAnim_Down:
-            case CharAnim_DownAlt:
-                ox = -54; oy = -126; row = 0;
-                break;
-            case CharAnim_Up:
-            case CharAnim_UpAlt:
-                ox = -50; oy = -206; row = 0;
-                break;
-            case CharAnim_Right:
-            case CharAnim_RightAlt:
-                ox = -14; oy = -176; row = 0;
-                break;
-            default:
-                ox = -54; oy = -188; row = 0;
-                break;
-        }
-        int hf = (int)((Timer_GetAnimfCount() >> 1) & 1);
-        RECT hsrc = {(int16_t)(hf * 128), (int16_t)(row * 128), 127, 127};
-        fixed_t hx = character->x - stage.camera.x + FIXED_MUL(FIXED_DEC(ox, 1), character->scale);
-        fixed_t hy = character->y - stage.camera.y + FIXED_MUL(FIXED_DEC(oy, 1), character->scale);
-        RECT_FIXED hdst = {
-            hx, hy,
-            FIXED_MUL(FIXED_DEC(127, 1), character->scale),
-            FIXED_MUL(FIXED_DEC(127, 1), character->scale)
+        /* Exact hair table from original PSXFunkin src/character/mom.c */
+        static const struct {
+            uint8_t sy;
+            uint8_t ox, oy;
+        } hair_defs[12] = {
+            {0, 43, 196}, /* idle 1 */
+            {0, 43, 196}, /* idle 2 */
+            {0, 43, 197}, /* idle 3 */
+            {0, 43, 197}, /* idle 4 */
+            {2, 87, 197}, /* left 1 */
+            {2, 86, 197}, /* left 2 */
+            {2, 48, 159}, /* down 1 */
+            {2, 48, 161}, /* down 2 */
+            {0, 60, 215}, /* up 1 */
+            {0, 59, 214}, /* up 2 */
+            {0, 16, 182}, /* right 1 */
+            {0, 15, 182}, /* right 2 */
         };
-        Stage_DrawTex(&g_mom_hair_tex, &hsrc, &hdst, stage.camera.bzoom);
+        static const RECT hair_srcs[4] = {
+            {  5,   5, 115,  99},
+            {135,   9, 113,  94},
+            {  7, 136, 115, 103},
+            {135, 138, 115,  98},
+        };
+        static const uint8_t hair_offs[4][2] = {
+            {5,  5},
+            {7,  9},
+            {7,  8},
+            {7, 10},
+        };
+
+        uint8_t hair_i = (uint8_t)((Timer_GetAnimfCount() & 1u) | hair_defs[character->frame].sy);
+        const RECT *hair_src = &hair_srcs[hair_i];
+        RECT_FIXED hair_dst = {
+            character->x - FIXED_DEC(hair_defs[character->frame].ox, 1) + FIXED_DEC(hair_offs[hair_i][0], 1) - stage.camera.x,
+            character->y - FIXED_DEC(hair_defs[character->frame].oy, 1) + FIXED_DEC(hair_offs[hair_i][1], 1) - stage.camera.y,
+            FIXED_DEC(hair_src->w, 1),
+            FIXED_DEC(hair_src->h, 1)
+        };
+        Stage_DrawTex(&g_mom_hair_tex, hair_src, &hair_dst, stage.camera.bzoom);
     }
 }
 
