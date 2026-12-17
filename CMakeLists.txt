@@ -62,7 +62,6 @@ if(FUNKYMAC_MACOS9)
 else()
     add_executable(test_funkymac
         tests/test_funkymac.c
-        src/animation.c
         src/mutil.c
         src/random.c
     )
